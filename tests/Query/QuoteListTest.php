@@ -24,6 +24,7 @@ use Thelia\Domain\Company\CompanyFacade;
 use Thelia\Domain\Company\DTO\CompanyData;
 use Thelia\Model\Company;
 use Thelia\Model\Customer;
+use Thelia\Model\OrderStatus;
 use Thelia\Test\FixtureFactory;
 use Thelia\Test\IntegrationTestCase;
 
@@ -223,6 +224,22 @@ final class QuoteListTest extends IntegrationTestCase
         self::assertTrue($this->quotes->hasPendingDraft($quote));
         self::assertSame(2, $this->quotes->currentRevision($quote)?->getNumber());
         self::assertSame(3, $this->quotes->countRevisions($quote));
+    }
+
+    public function testTheOrderOfTheQuoteIsTheOneThatIsNotCancelled(): void
+    {
+        $customer = $this->customer();
+        $quote = $this->aQuote($customer, ['state' => 'ordered', 'company' => $this->company]);
+        $cancelled = $this->factory->order($customer, ['statusCode' => OrderStatus::CODE_CANCELED]);
+        $cancelled->setQuoteId($quote->getId())->save($this->getPropelConnection());
+
+        self::assertNull($this->quotes->orderOf($quote), 'A cancelled order that still names the quote is not the order it became.');
+
+        $cancelled->setQuoteId(null)->save($this->getPropelConnection());
+        $live = $this->factory->order($customer, ['statusCode' => OrderStatus::CODE_PAID]);
+        $live->setQuoteId($quote->getId())->save($this->getPropelConnection());
+
+        self::assertSame($live->getId(), $this->quotes->orderOf($quote)?->getId());
     }
 
     /**
