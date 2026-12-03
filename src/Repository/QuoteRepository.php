@@ -232,11 +232,17 @@ final readonly class QuoteRepository
     }
 
     /**
-     * The order the quote became, if it did.
+     * The order the quote became, if it did: a cancelled order that still names the quote is not it.
      */
     public function orderOf(Quote $quote): ?Order
     {
-        return OrderQuery::create()->filterByQuoteId((int) $quote->getId())->findOne();
+        foreach (OrderQuery::create()->filterByQuoteId((int) $quote->getId())->find() as $order) {
+            if (!$order->isCancelled()) {
+                return $order;
+            }
+        }
+
+        return null;
     }
 
     private function today(): \DateTimeImmutable
