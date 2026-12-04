@@ -51,15 +51,21 @@ final readonly class PriceListWriteGate
     }
 
     /**
-     * @param callable(): string $write returns the line of the admin log
+     * The refusal of the administrator who may not make this gesture, null when they may.
      */
-    public function run(Request $request, string $access, string $actionLabel, string $redirectUrl, ?int $resourceId, string $successMessage, callable $write): Response
+    public function deny(string $access): ?Response
     {
-        if ($denied = $this->access->check(self::RESOURCE, [], $access)) {
-            return $denied;
-        }
+        return $this->access->check(self::RESOURCE, [], $access)
+            ?? $this->restricted->denyIfRestricted(self::RESOURCE, $access);
+    }
 
-        if ($denied = $this->restricted->denyIfRestricted(self::RESOURCE, $access)) {
+    /**
+     * @param string|\Closure(): string $successMessage the text to translate, or a closure that returns the finished message
+     * @param callable(): string        $write          returns the line of the admin log
+     */
+    public function run(Request $request, string $access, string $actionLabel, string $redirectUrl, ?int $resourceId, string|\Closure $successMessage, callable $write): Response
+    {
+        if ($denied = $this->deny($access)) {
             return $denied;
         }
 
@@ -82,7 +88,7 @@ final readonly class PriceListWriteGate
         }
 
         $this->adminLogger->log(self::RESOURCE, $access, $logLine, $resourceId);
-        $this->flash->add($request, 'success', $this->translator->trans($successMessage));
+        $this->flash->add($request, 'success', $successMessage instanceof \Closure ? $successMessage() : $this->translator->trans($successMessage));
 
         return $redirect;
     }

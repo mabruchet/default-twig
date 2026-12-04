@@ -31,6 +31,8 @@
             <div class="col-md-4"><div class="card"><div class="card-body"><div class="text-muted small">{{ 'Lines refused'|trans }}</div><div class="h3 mb-0" data-testid="price-list-import-errors">{{ report.errorCount }}</div></div></div></div>
         </div>
 
+        <p class="text-body-secondary small" data-testid="price-list-import-product-ref">{{ 'A line with a product_ref column is written on every combination of the product, and counted once per combination.'|trans }}</p>
+
         {% if report.errorCount > 0 %}
             <div class="card mb-3">
                 <div class="card-header"><h2 class="h5 mb-0">{{ 'Lines refused'|trans }}</h2></div>

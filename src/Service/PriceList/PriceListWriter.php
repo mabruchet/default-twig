@@ -21,6 +21,9 @@ use BackOfficeDefaultTwigBundle\Repository\PriceListRepository;
 use Propel\Runtime\Connection\ConnectionInterface;
 use Propel\Runtime\Propel;
 use Symfony\Contracts\Translation\TranslatorInterface;
+use Thelia\Domain\Pricing\PriceList\PriceListProductLines;
+use Thelia\Domain\Pricing\PriceList\PriceListProductLinesException;
+use Thelia\Domain\Pricing\PriceList\PriceListProductLinesResult;
 use Thelia\Model\CurrencyQuery;
 use Thelia\Model\CustomerQuery;
 use Thelia\Model\Map\PriceListTableMap;
@@ -28,6 +31,7 @@ use Thelia\Model\PriceList;
 use Thelia\Model\PriceListAssignment;
 use Thelia\Model\PriceListAssignmentQuery;
 use Thelia\Model\PriceListItem;
+use Thelia\Model\ProductQuery;
 
 /**
  * Writes the price lists, their lines and their assignments. The rules are the ones of the
@@ -44,13 +48,14 @@ final readonly class PriceListWriter
         private PriceListAssignmentRepository $assignments,
         private CustomerGroupRepository $customerGroups,
         private TranslatorInterface $translator,
+        private PriceListProductLines $productLines,
     ) {
     }
 
     /**
      * @throws PriceListRefusedException
      */
-    public function save(?PriceList $priceList, string $code, int $currencyId, int $priority, bool $exclusive, bool $active, ?\DateTimeInterface $startsAt, ?\DateTimeInterface $endsAt, string $locale, ?string $title): PriceList
+    public function save(?PriceList $priceList, string $code, int $currencyId, int $priority, bool $exclusive, bool $active, ?\DateTimeInterface $startsAt, ?\DateTimeInterface $endsAt, string $locale, ?string $title, bool $forEveryone = false): PriceList
     {
         $code = trim($code);
         $isNew = null === $priceList;
@@ -73,12 +78,13 @@ final readonly class PriceListWriter
             throw new PriceListRefusedException($this->translator->trans('The currency of a price list with lines cannot be changed: its prices are amounts in that currency.'));
         }
 
-        $this->inTransaction(static function (ConnectionInterface $connection) use ($priceList, $code, $currencyId, $priority, $exclusive, $active, $startsAt, $endsAt, $locale, $title): void {
+        $this->inTransaction(static function (ConnectionInterface $connection) use ($priceList, $code, $currencyId, $priority, $exclusive, $active, $startsAt, $endsAt, $locale, $title, $forEveryone): void {
             $priceList
                 ->setCode($code)
                 ->setCurrencyId($currencyId)
                 ->setPriority($priority)
                 ->setExclusive($exclusive ? 1 : 0)
+                ->setForEveryone($forEveryone ? 1 : 0)
                 ->setActive($active ? 1 : 0)
                 ->setStartsAt($startsAt)
                 ->setEndsAt($endsAt)
@@ -194,6 +200,46 @@ final readonly class PriceListWriter
     /**
      * @throws PriceListRefusedException
      */
+    /**
+     * Writes one tier on every sale element of the product named by its reference.
+     *
+     * @throws PriceListRefusedException
+     */
+    public function saveProductLines(PriceList $priceList, string $productReference, string $minimumQuantity, string $price, string $discountPercent): PriceListProductLinesResult
+    {
+        $quantity = $this->quantity($minimumQuantity);
+        [$price, $discountPercent] = $this->amounts($price, $discountPercent);
+
+        $product = ProductQuery::create()->findOneByRef(trim($productReference));
+        if (null === $product) {
+            throw new PriceListRefusedException($this->translator->trans('No product has this reference.'));
+        }
+
+        try {
+            return $this->productLines->apply($priceList, (int) $product->getId(), $quantity, $price, $discountPercent);
+        } catch (PriceListProductLinesException $refusal) {
+            throw new PriceListRefusedException($this->productLinesRefusal($refusal), 0, $refusal);
+        }
+    }
+
+    /**
+     * The merchant message of a refused write of product lines, chosen by the reason the core gives.
+     */
+    private function productLinesRefusal(PriceListProductLinesException $refusal): string
+    {
+        return match ($refusal->reason) {
+            PriceListProductLinesException::INVALID_MINIMUM_QUANTITY => $this->translator->trans('The minimum quantity is a whole number, 1 or more.'),
+            PriceListProductLinesException::UNKNOWN_PRODUCT => $this->translator->trans('The product does not exist.'),
+            PriceListProductLinesException::PRODUCT_WITHOUT_SALE_ELEMENT => $this->translator->trans('The product has no sale element.'),
+            PriceListProductLinesException::PRICE_OR_DISCOUNT_REQUIRED => $this->translator->trans('A line needs a price or a discount percentage.'),
+            PriceListProductLinesException::PRICE_AND_DISCOUNT => $this->translator->trans('A line is a price or a discount percentage, not both.'),
+            PriceListProductLinesException::INVALID_AMOUNT => $this->translator->trans('An amount is a positive number with six decimals at most.'),
+            PriceListProductLinesException::INVALID_DISCOUNT => $this->translator->trans('The discount is more than 0 and 100 at most.'),
+            PriceListProductLinesException::TIER_ALREADY_EXISTS => $this->translator->trans('A tier from this quantity already exists for a combination of the product. Choose another minimum quantity or change the existing tier.'),
+            default => $this->translator->trans('The lines of the product could not be written.'),
+        };
+    }
+
     private function quantity(string $value): int
     {
         $value = trim($value);

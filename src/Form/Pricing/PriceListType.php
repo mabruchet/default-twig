@@ -73,6 +73,10 @@ final class PriceListType extends AbstractType
                 'required' => false,
                 'label' => $this->translator->trans('Exclusive'),
             ])
+            ->add('for_everyone', CheckboxType::class, [
+                'required' => false,
+                'label' => $this->translator->trans('For all buyers'),
+            ])
             ->add('active', CheckboxType::class, [
                 'required' => false,
                 'label' => $this->translator->trans('Active'),

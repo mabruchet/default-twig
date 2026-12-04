@@ -1,4 +1,7 @@
 <div data-testid="price-list-assignments">
+    {% if price_list.forEveryone %}
+        <div class="alert alert-info" data-testid="price-list-for-everyone-notice">{{ 'This list already applies to every buyer. The groups and customers below come in addition.'|trans }}</div>
+    {% endif %}
     <div class="card mb-3">
         <div class="card-header"><h2 class="h5 mb-0">{{ 'Customer groups'|trans }}</h2></div>
         <div class="card-body">

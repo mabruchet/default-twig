@@ -86,6 +86,7 @@ final readonly class PriceListListPresenter
             'currency' => (string) $list['currency'],
             'priority' => (int) $list['priority'],
             'exclusive' => $list['exclusive'] ? $this->translator->trans('Yes') : $this->translator->trans('No'),
+            'for_everyone' => $list['forEveryone'] ? $this->translator->trans('All') : '',
             'period' => $this->period($startsAt, $endsAt),
             'active' => $list['active'] ? 'active' : 'inactive',
             'active_label' => $list['active'] ? $this->translator->trans('Active') : $this->translator->trans('Inactive'),

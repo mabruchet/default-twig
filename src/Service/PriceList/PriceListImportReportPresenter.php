@@ -68,6 +68,9 @@ final readonly class PriceListImportReportPresenter
             PriceListImportLineError::INVALID_PRICE => $this->translator->trans('The price is not valid: %detail%', ['%detail%' => $detail]),
             PriceListImportLineError::INVALID_DISCOUNT_PERCENT => $this->translator->trans('The discount percentage is not valid (more than 0, 100 at most): %detail%', ['%detail%' => $detail]),
             PriceListImportLineError::DUPLICATE_IN_FILE => $this->translator->trans('The same sale element and minimum quantity already appear on line %detail%.', ['%detail%' => $detail]),
+            PriceListImportLineError::UNKNOWN_PRODUCT_REFERENCE => $this->translator->trans('No product has this reference: %detail%', ['%detail%' => $detail]),
+            PriceListImportLineError::PRODUCT_WITHOUT_SALE_ELEMENT => $this->translator->trans('The product has no sale element: %detail%', ['%detail%' => $detail]),
+            PriceListImportLineError::PRODUCT_AND_SALE_ELEMENT => $this->translator->trans('The line names a product and a sale element: it needs one of them.'),
             default => $this->translator->trans('The line is refused.'),
         };
     }

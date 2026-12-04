@@ -109,6 +109,26 @@ final class PriceListCsvBackOfficeTest extends WebIntegrationTestCase
         self::assertSame(50.0, (float) PriceListItemQuery::create()->findPk($this->itemId($list, $existing))?->getPrice(), 'The preview updated nothing.');
     }
 
+    public function testThePreviewPresentsTheLinesWrittenFromAProductReference(): void
+    {
+        $list = $this->priceList('product-ref-l5b');
+        [$product] = $this->productWithAPse('L5B-1');
+        (new ProductSaleElements())->setProductId($product->getId())->setRef('L5B-1b')->setQuantity(0)->save($this->getPropelConnection());
+        [$bare] = $this->productWithAPse('L5B-2');
+        ProductSaleElementsQuery::create()->filterByProductId($bare->getId())->delete($this->getPropelConnection());
+        $token = $this->sessionToken($list);
+
+        $this->upload($list, $token, "product_ref;min_quantity;price\nPROD-L5B-1;5;10\nNO-SUCH;1;10\nPROD-L5B-2;1;10\n");
+        $crawler = $this->client->followRedirect();
+
+        self::assertSame('2', trim($crawler->filter('[data-testid="price-list-import-created"]')->text()), 'The product line counts once per combination.');
+        self::assertSame('2', trim($crawler->filter('[data-testid="price-list-import-errors"]')->text()));
+        $errors = $crawler->filter('[data-testid="price-list-import-error-table"]')->text();
+        self::assertStringContainsString('No product has this reference: NO-SUCH', $errors);
+        self::assertStringContainsString('The product has no sale element: PROD-L5B-2', $errors);
+        self::assertCount(1, $crawler->filter('[data-testid="price-list-import-product-ref"]'));
+    }
+
     public function testTheConfirmationWritesTheLinesAndDeletesTheFile(): void
     {
         $list = $this->priceList('confirm-l6o');

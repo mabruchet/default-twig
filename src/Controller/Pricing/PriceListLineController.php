@@ -33,6 +33,7 @@ use Thelia\Core\Security\AccessManager;
 final class PriceListLineController
 {
     public const ADD_LABEL = 'Price list line addition';
+    public const ADD_PRODUCT_LABEL = 'Price list tier on a product';
     public const UPDATE_LABEL = 'Price list line update';
     public const DELETION_LABEL = 'Price list line deletion';
 
@@ -60,6 +61,28 @@ final class PriceListLineController
             );
 
             return \sprintf('Line %d added to the price list %s', $item->getId(), $priceList->getCode());
+        });
+    }
+
+    #[Route('/add-product', name: 'add_product')]
+    public function addProduct(int $price_list_id, Request $request): Response
+    {
+        $result = null;
+
+        $message = function () use (&$result): string {
+            return $this->translator->trans('%count% line created|%count% lines created', ['%count%' => $result->created]);
+        };
+
+        return $this->write($price_list_id, $request, AccessManager::CREATE, self::ADD_PRODUCT_LABEL, $message, function ($priceList) use ($request, &$result): string {
+            $result = $this->writer->saveProductLines(
+                $priceList,
+                (string) $request->request->get('product_ref', ''),
+                (string) $request->request->get('min_quantity', ''),
+                (string) $request->request->get('price', ''),
+                (string) $request->request->get('discount_percent', ''),
+            );
+
+            return \sprintf('%d lines created on the price list %s from the product %s', $result->created, $priceList->getCode(), (string) $request->request->get('product_ref', ''));
         });
     }
 
@@ -99,7 +122,7 @@ final class PriceListLineController
     /**
      * @param callable(\Thelia\Model\PriceList): string $write
      */
-    private function write(int $priceListId, Request $request, string $access, string $label, string $success, callable $write): Response
+    private function write(int $priceListId, Request $request, string $access, string $label, string|\Closure $success, callable $write): Response
     {
         $back = $this->urls->generate('admin.pricing.price_list.view', array_filter([
             'price_list_id' => $priceListId,

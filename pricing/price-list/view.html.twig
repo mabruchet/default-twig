@@ -21,9 +21,13 @@
     <div class="container-fluid" data-testid="price-list-page">
         <h1 class="h3 mb-2">{{ 'Price list'|trans }} <small class="text-muted"><code>{{ price_list.code }}</code> - #{{ price_list.id }}</small></h1>
         <p class="text-muted small mb-3" data-testid="price-list-summary">
-            {{ currency_code }} - {{ 'Priority'|trans }} {{ price_list.priority }}{% if price_list.exclusive %} - {{ 'Exclusive'|trans }}{% endif %}{% if not price_list.active %} - {{ 'Inactive'|trans }}{% endif %}
+            {{ currency_code }} - {{ 'Priority'|trans }} {{ price_list.priority }}{% if price_list.exclusive %} - {{ 'Exclusive'|trans }}{% endif %}{% if price_list.forEveryone %} - {{ 'All buyers'|trans }}{% endif %}{% if not price_list.active %} - {{ 'Inactive'|trans }}{% endif %}
             - {{ '%count% line(s)'|trans({'%count%': line_count}) }}
         </p>
+
+        {% if price_list.active and price_list.exclusive and price_list.forEveryone %}
+            <div class="alert alert-warning" role="alert" data-testid="price-list-exclusive-everyone-warning">{{ 'This list is exclusive and open to everyone: while it is active, a combination it has no line for can no longer be bought, in any currency, except by a buyer to whom a list ranked before it applies and prices it.'|trans }}</div>
+        {% endif %}
 
         <ul class="nav nav-tabs mb-3" data-testid="price-list-tabs">
             {% for name, label in { settings: 'Settings'|trans, lines: 'Lines'|trans, assignments: 'Assignments'|trans } %}
@@ -70,6 +74,11 @@
                                     {{ form_widget(form.active, { attr: { class: 'form-check-input' } }) }}
                                     {{ form_label(form.active, null, { label_attr: { class: 'form-check-label' } }) }}
                                 </div>
+                                <div class="form-check form-switch mt-2">
+                                    {{ form_widget(form.for_everyone, { attr: { class: 'form-check-input' } }) }}
+                                    {{ form_label(form.for_everyone, null, { label_attr: { class: 'form-check-label' } }) }}
+                                </div>
+                                <div class="form-text">{{ 'The list applies to every buyer, in addition to the groups and customers assigned to it.'|trans }}</div>
                                 <div class="form-text">{{ 'Exclusive: what the list does not price cannot be bought by its customers, unless a list of higher rank prices it. A list turned off applies to nobody.'|trans }}</div>
                             </div>
                             <div class="col-md-6">
