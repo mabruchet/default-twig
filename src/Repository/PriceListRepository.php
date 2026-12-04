@@ -130,6 +130,7 @@ final readonly class PriceListRepository
                 'currency' => $currencies[(int) $list->getCurrencyId()] ?? '',
                 'priority' => (int) $list->getPriority(),
                 'exclusive' => 1 === $list->getExclusive(),
+                'forEveryone' => 1 === (int) $list->getForEveryone(),
                 'startsAt' => $list->getStartsAt(),
                 'endsAt' => $list->getEndsAt(),
                 'active' => 1 === $list->getActive(),

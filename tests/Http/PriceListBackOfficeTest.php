@@ -14,9 +14,12 @@ declare(strict_types=1);
 
 namespace BackOfficeDefaultTwigBundle\Tests\Http;
 
+use BackOfficeDefaultTwigBundle\Service\PriceList\PriceListWriter;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Thelia\Core\Security\AccessManager;
 use Thelia\Core\Security\Resource\AdminResources;
+use Thelia\Domain\Pricing\PriceList\PriceListProductLinesException;
 use Thelia\Model\ConfigQuery;
 use Thelia\Model\Currency;
 use Thelia\Model\CurrencyQuery;
@@ -254,7 +257,7 @@ final class PriceListBackOfficeTest extends WebIntegrationTestCase
     /**
      * @param array<string, string> $payload
      */
-    #[\PHPUnit\Framework\Attributes\DataProvider('refusedLines')]
+    #[DataProvider('refusedLines')]
     public function testALineThatBreaksARuleOfTheApiIsNotWritten(array $payload): void
     {
         $list = $this->priceList('refused-l6g');
@@ -543,6 +546,255 @@ final class PriceListBackOfficeTest extends WebIntegrationTestCase
         self::assertSame(1, PriceListItemQuery::create()->filterByPriceListId($list->getId())->count(), 'No line was added or deleted.');
         self::assertSame(10.0, (float) PriceListItemQuery::create()->findPk($item->getId())?->getPrice(), 'The line was not changed.');
         self::assertSame(0, PriceListAssignmentQuery::create()->filterByPriceListId($list->getId())->count(), 'Nothing was assigned.');
+    }
+
+    public function testTheForAllBuyersOptionIsSavedAndShownOnEveryScreen(): void
+    {
+        $currency = $this->defaultCurrency();
+        $token = $this->formToken(self::LIST_URL, 'thelia_price_list_creation');
+
+        $this->client->request('POST', self::LIST_URL.'/create', ['thelia_price_list_creation' => [
+            'code' => 'everyone-create',
+            'currency_id' => (string) $currency->getId(),
+            'priority' => '30',
+            'for_everyone' => '1',
+            'active' => '1',
+            'locale' => 'en_US',
+            '_token' => $token,
+        ]]);
+
+        $list = PriceListQuery::create()->findOneByCode('everyone-create');
+        self::assertNotNull($list);
+        self::assertSame(1, (int) $list->getForEveryone(), 'The box ticked at the creation is stored.');
+
+        $crawler = $this->client->request('GET', self::LIST_URL.'?q=everyone-create');
+        self::assertContains('All', $crawler->filter('table td')->each(static fn ($cell): string => trim($cell->text())), 'The list screen names the audience.');
+
+        $crawler = $this->client->request('GET', self::LIST_URL.'/'.$list->getId().'?tab=settings');
+        self::assertCount(1, $crawler->filter('input[name="thelia_price_list_modification[for_everyone]"][checked]'), 'The box is ticked on the settings tab.');
+        self::assertStringContainsString('All buyers', $crawler->filter('[data-testid="price-list-summary"]')->text());
+
+        $crawler = $this->client->request('GET', self::LIST_URL.'/'.$list->getId().'?tab=assignments');
+        self::assertCount(1, $crawler->filter('[data-testid="price-list-for-everyone-notice"]'), 'The assignments say the list already applies to everyone.');
+
+        $saveToken = $this->formToken(self::LIST_URL.'/'.$list->getId().'?tab=settings', 'thelia_price_list_modification');
+        $this->client->request('POST', self::LIST_URL.'/'.$list->getId().'/save', ['thelia_price_list_modification' => [
+            'id' => (string) $list->getId(),
+            'code' => 'everyone-create',
+            'currency_id' => (string) $currency->getId(),
+            'priority' => '30',
+            'active' => '1',
+            'locale' => 'en_US',
+            '_token' => $saveToken,
+        ]]);
+
+        PriceListTableMap::clearInstancePool();
+        self::assertSame(0, (int) PriceListQuery::create()->findPk($list->getId())?->getForEveryone(), 'An unticked box turns the option off.');
+        $crawler = $this->client->request('GET', self::LIST_URL.'/'.$list->getId().'?tab=assignments');
+        self::assertCount(0, $crawler->filter('[data-testid="price-list-for-everyone-notice"]'));
+    }
+
+    public function testAnExclusiveListForEveryoneWarnsThatUnpricedProductsCannotBeBought(): void
+    {
+        $warning = '[data-testid="price-list-exclusive-everyone-warning"]';
+        $cases = ['both' => [1, 1, 1, 1], 'both, inactive' => [1, 1, 0, 0], 'exclusive only' => [1, 0, 1, 0], 'everyone only' => [0, 1, 1, 0], 'neither' => [0, 0, 1, 0]];
+
+        foreach ($cases as $label => [$exclusive, $everyone, $active, $expected]) {
+            $list = $this->priceList('warn-'.str_replace([' ', ','], ['-', ''], $label), ['exclusive' => $exclusive, 'active' => $active]);
+            $list->setForEveryone($everyone)->save($this->getPropelConnection());
+
+            foreach (['settings', 'lines', 'assignments'] as $tab) {
+                $crawler = $this->client->request('GET', self::LIST_URL.'/'.$list->getId().'?tab='.$tab);
+                self::assertCount($expected, $crawler->filter($warning), \sprintf('Warning count for %s on the %s tab.', $label, $tab));
+            }
+        }
+
+        $crawler = $this->client->request('GET', self::LIST_URL.'/'.$list->getId().'?tab=lines');
+        self::assertStringContainsString('updates a line that already exists', $crawler->filter('[data-testid="price-list-import"]')->text(), 'The import help says it updates an existing line.');
+    }
+
+    public function testTheTierRuleIsWrittenAndReadBack(): void
+    {
+        ConfigQuery::write('price_list_tier_policy', 'tier');
+        $token = $this->sessionToken();
+
+        $this->client->request('POST', self::LIST_URL.'/tier-policy', ['_token' => $token, 'tier_policy' => 'compose']);
+        self::assertSame('compose', ConfigQuery::read('price_list_tier_policy'));
+
+        $crawler = $this->client->request('GET', self::LIST_URL);
+        self::assertSame('compose', $crawler->filter('input[name="tier_policy"][checked]')->attr('value'), 'The screen shows the stored rule.');
+        self::assertCount(3, $crawler->filter('input[name="tier_policy"]'));
+        self::assertCount(3, $crawler->filter('[data-testid="price-list-tier-policy-form"] fieldset > legend ~ .form-check input[name="tier_policy"]'), 'The rules are the choices of one fieldset with a legend.');
+        self::assertStringContainsString('whole shop and to all the price lists', $crawler->filter('[data-testid="price-list-tier-policy"]')->text(), 'The card says the rule is shared by every list.');
+    }
+
+    public function testATierRuleOutsideTheListIsRefused(): void
+    {
+        ConfigQuery::write('price_list_tier_policy', 'lowest');
+        $token = $this->sessionToken();
+
+        foreach (['', 'cheapest', 'COMPOSE'] as $value) {
+            $this->client->request('POST', self::LIST_URL.'/tier-policy', ['_token' => $token, 'tier_policy' => $value]);
+        }
+
+        self::assertSame('lowest', ConfigQuery::read('price_list_tier_policy'), 'No value outside the three rules is stored.');
+    }
+
+    public function testTheTierRuleIsNotWrittenWithoutTheRightOrTheToken(): void
+    {
+        ConfigQuery::write('price_list_tier_policy', 'lowest');
+        $token = $this->sessionToken();
+
+        $this->client->request('POST', self::LIST_URL.'/tier-policy', ['_token' => 'not-the-token', 'tier_policy' => 'compose']);
+        $this->client->request('POST', self::LIST_URL.'/tier-policy?_token='.$token, ['tier_policy' => 'compose']);
+        self::assertSame('lowest', ConfigQuery::read('price_list_tier_policy'), 'A missing or wrong token writes nothing.');
+
+        $viewer = $this->factory->restrictedAdmin([AdminResources::PRICING => [AccessManager::VIEW]]);
+        $viewer->eraseCredentials();
+        $this->injector->setAdmin($viewer);
+        $this->client->request('POST', self::LIST_URL.'/tier-policy', ['_token' => $token, 'tier_policy' => 'compose']);
+        self::assertSame(403, $this->client->getResponse()->getStatusCode());
+        self::assertSame('lowest', ConfigQuery::read('price_list_tier_policy'), 'The right to view does not write the rule.');
+
+        $crawler = $this->client->request('GET', self::LIST_URL);
+        self::assertCount(0, $crawler->filter('[data-testid="price-list-tier-policy-submit"]'), 'No save button without the right to update.');
+    }
+
+    public function testATierOnAProductIsWrittenOnEveryCombination(): void
+    {
+        $list = $this->priceList('product-tier');
+        [$product] = $this->productWithAPse('PT-1');
+        $second = (new ProductSaleElements())->setProductId($product->getId())->setRef('PT-2')->setQuantity(0);
+        $second->save($this->getPropelConnection());
+        $this->line($list, $second, 10, '99');
+        $token = $this->sessionToken(self::LIST_URL.'/'.$list->getId().'?tab=lines');
+
+        $crawler = $this->client->request('GET', self::LIST_URL.'/'.$list->getId().'?tab=lines');
+        self::assertCount(1, $crawler->filter('[data-testid="price-list-product-add-form"]'), 'The lines tab offers the product form.');
+        self::assertStringContainsString('never both', $crawler->filter('[data-testid="price-list-product-add"]')->text(), 'The form recalls that a tier is a price or a percentage.');
+
+        $this->client->request('POST', self::LIST_URL.'/'.$list->getId().'/lines/add-product', ['_token' => $token, 'product_ref' => 'PROD-PT-1', 'min_quantity' => '8', 'price' => '85']);
+
+        PriceListItemTableMap::clearInstancePool();
+        self::assertSame(3, PriceListItemQuery::create()->filterByPriceListId($list->getId())->count(), 'One new line per combination, beside the existing one.');
+        self::assertSame(2, PriceListItemQuery::create()->filterByPriceListId($list->getId())->filterByMinQuantity(8)->count());
+
+        $this->client->followRedirect();
+        $html = $this->client->getCrawler()->html();
+        self::assertStringContainsString('2 lines created', $html, 'The message gives the lines created.');
+        self::assertStringNotContainsString('updated', $html, 'The product form never updates a line.');
+    }
+
+    public function testATierOnAProductThatAlreadyHasThisQuantityOnACombinationIsRefusedWholly(): void
+    {
+        $list = $this->priceList('product-duplicate');
+        [$product, $first] = $this->productWithAPse('PD-1');
+        $second = (new ProductSaleElements())->setProductId($product->getId())->setRef('PD-2')->setQuantity(0);
+        $second->save($this->getPropelConnection());
+        $this->line($list, $second, 10, '99');
+        $token = $this->sessionToken(self::LIST_URL.'/'.$list->getId().'?tab=lines');
+
+        $this->client->request('POST', self::LIST_URL.'/'.$list->getId().'/lines/add-product', ['_token' => $token, 'product_ref' => 'PROD-PD-1', 'min_quantity' => '10', 'price' => '85']);
+        $this->client->followRedirect();
+
+        self::assertStringContainsString('already exists for a combination of the product', (string) $this->client->getCrawler()->html());
+        PriceListItemTableMap::clearInstancePool();
+        $items = PriceListItemQuery::create()->filterByPriceListId($list->getId())->find();
+        self::assertCount(1, $items, 'Nothing is written, not even on the combination that has no tier yet.');
+        self::assertSame(99.0, (float) $items->getFirst()->getPrice(), 'The existing tier is left as it was.');
+    }
+
+    public function testATierOnAProductThatIsUnknownOrHasNoCombinationIsRefused(): void
+    {
+        $list = $this->priceList('product-refused');
+        [$bare] = $this->productWithAPse('PR-1');
+        ProductSaleElementsQuery::create()->filterByProductId($bare->getId())->delete($this->getPropelConnection());
+        $token = $this->sessionToken(self::LIST_URL.'/'.$list->getId().'?tab=lines');
+
+        foreach (['PROD-PR-1' => 'The product has no sale element.', 'NO-SUCH-PRODUCT' => 'No product has this reference.'] as $reference => $message) {
+            $this->client->request('POST', self::LIST_URL.'/'.$list->getId().'/lines/add-product', ['_token' => $token, 'product_ref' => $reference, 'min_quantity' => '2', 'price' => '85']);
+            $this->client->followRedirect();
+            self::assertStringContainsString($message, (string) $this->client->getCrawler()->html(), $reference);
+        }
+        $this->client->request('POST', self::LIST_URL.'/'.$list->getId().'/lines/add-product', ['_token' => $token, 'product_ref' => 'PROD-PR-1', 'min_quantity' => '2', 'price' => '85', 'discount_percent' => '10']);
+
+        PriceListItemTableMap::clearInstancePool();
+        self::assertSame(0, PriceListItemQuery::create()->filterByPriceListId($list->getId())->count());
+    }
+
+    public function testATierOnAProductNeedsTheRightAndTheToken(): void
+    {
+        $list = $this->priceList('product-guard');
+        $this->productWithAPse('PG-1');
+        $token = $this->sessionToken(self::LIST_URL.'/'.$list->getId().'?tab=lines');
+        $url = self::LIST_URL.'/'.$list->getId().'/lines/add-product';
+        $payload = ['product_ref' => 'PROD-PG-1', 'min_quantity' => '2', 'price' => '85'];
+
+        $this->client->request('POST', $url, $payload + ['_token' => 'not-the-token']);
+        $this->client->request('POST', $url.'?_token='.$token, $payload);
+        PriceListItemTableMap::clearInstancePool();
+        self::assertSame(0, PriceListItemQuery::create()->filterByPriceListId($list->getId())->count(), 'A missing or wrong token writes nothing.');
+
+        $updateOnly = $this->factory->restrictedAdmin([AdminResources::PRICING => [AccessManager::VIEW, AccessManager::UPDATE]]);
+        $updateOnly->eraseCredentials();
+        $this->injector->setAdmin($updateOnly);
+        $this->client->request('POST', $url, $payload + ['_token' => $token]);
+        self::assertSame(403, $this->client->getResponse()->getStatusCode(), 'Adding lines needs the right to create.');
+        PriceListItemTableMap::clearInstancePool();
+        self::assertSame(0, PriceListItemQuery::create()->filterByPriceListId($list->getId())->count());
+
+        $crawler = $this->client->request('GET', self::LIST_URL.'/'.$list->getId().'?tab=lines');
+        self::assertCount(0, $crawler->filter('[data-testid="price-list-product-add"]'), 'No product form without the right to create.');
+    }
+
+    public function testATierOnAProductNeedsOnlyTheRightToCreate(): void
+    {
+        $list = $this->priceList('product-create-only');
+        [, $pse] = $this->productWithAPse('PCO-1');
+        $this->line($list, $pse, 2, '99');
+        $token = $this->sessionToken(self::LIST_URL.'/'.$list->getId().'?tab=lines');
+
+        $createOnly = $this->factory->restrictedAdmin([AdminResources::PRICING => [AccessManager::VIEW, AccessManager::CREATE]]);
+        $createOnly->eraseCredentials();
+        $this->injector->setAdmin($createOnly);
+
+        $crawler = $this->client->request('GET', self::LIST_URL.'/'.$list->getId().'?tab=lines');
+        self::assertCount(1, $crawler->filter('[data-testid="price-list-product-add"]'), 'The product form only writes new tiers: the right to create is enough.');
+
+        $this->client->request('POST', self::LIST_URL.'/'.$list->getId().'/lines/add-product', ['_token' => $token, 'product_ref' => 'PROD-PCO-1', 'min_quantity' => '5', 'price' => '85']);
+        self::assertResponseRedirects();
+        PriceListItemTableMap::clearInstancePool();
+        self::assertSame(2, PriceListItemQuery::create()->filterByPriceListId($list->getId())->count(), 'The tier from 5 is written beside the line from 2.');
+
+        $this->client->request('POST', self::LIST_URL.'/'.$list->getId().'/lines/add-product', ['_token' => $token, 'product_ref' => 'PROD-PCO-1', 'min_quantity' => '2', 'price' => '85']);
+        PriceListItemTableMap::clearInstancePool();
+        $item = PriceListItemQuery::create()->filterByPriceListId($list->getId())->filterByMinQuantity(2)->findOne();
+        self::assertSame(99.0, (float) $item->getPrice(), 'A tier that already exists is not changed by the product form.');
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function coreRefusals(): iterable
+    {
+        yield 'quantity' => [PriceListProductLinesException::INVALID_MINIMUM_QUANTITY, 'The minimum quantity is a whole number, 1 or more.'];
+        yield 'unknown product' => [PriceListProductLinesException::UNKNOWN_PRODUCT, 'The product does not exist.'];
+        yield 'no sale element' => [PriceListProductLinesException::PRODUCT_WITHOUT_SALE_ELEMENT, 'The product has no sale element.'];
+        yield 'neither' => [PriceListProductLinesException::PRICE_OR_DISCOUNT_REQUIRED, 'A line needs a price or a discount percentage.'];
+        yield 'both' => [PriceListProductLinesException::PRICE_AND_DISCOUNT, 'A line is a price or a discount percentage, not both.'];
+        yield 'amount' => [PriceListProductLinesException::INVALID_AMOUNT, 'An amount is a positive number with six decimals at most.'];
+        yield 'discount' => [PriceListProductLinesException::INVALID_DISCOUNT, 'The discount is more than 0 and 100 at most.'];
+        yield 'tier already exists' => [PriceListProductLinesException::TIER_ALREADY_EXISTS, 'A tier from this quantity already exists for a combination of the product. Choose another minimum quantity or change the existing tier.'];
+        yield 'unknown reason' => ['something_the_core_may_say_tomorrow', 'The lines of the product could not be written.'];
+    }
+
+    #[DataProvider('coreRefusals')]
+    public function testEachRefusalOfTheCoreIsToldByItsReason(string $reason, string $expected): void
+    {
+        $method = new \ReflectionMethod(PriceListWriter::class, 'productLinesRefusal');
+
+        // The core message is not the one shown: the reason chooses the text.
+        self::assertSame($expected, $method->invoke($this->getService(PriceListWriter::class), new PriceListProductLinesException($reason, 'A message the merchant never reads.')));
     }
 
     private function formToken(string $page, string $formName): string

@@ -26,6 +26,7 @@ use BackOfficeDefaultTwigBundle\Service\Admin\AdminLogger;
 use BackOfficeDefaultTwigBundle\Service\I18n\EditLocaleResolver;
 use BackOfficeDefaultTwigBundle\Service\PriceList\PriceListListPresenter;
 use BackOfficeDefaultTwigBundle\Service\PriceList\PriceListRefusedException;
+use BackOfficeDefaultTwigBundle\Service\PriceList\PriceListTierPolicySetting;
 use BackOfficeDefaultTwigBundle\Service\PriceList\PriceListWriteGate;
 use BackOfficeDefaultTwigBundle\Service\PriceList\PriceListWriter;
 use BackOfficeDefaultTwigBundle\Service\SaleUnit\RestrictedAdminGuard;
@@ -83,6 +84,7 @@ final class PriceListController
         private readonly \Twig\Environment $twig,
         private readonly UrlGeneratorInterface $urls,
         private readonly TranslatorInterface $translator,
+        private readonly PriceListTierPolicySetting $tierPolicy,
     ) {
     }
 
@@ -123,6 +125,8 @@ final class PriceListController
             'sort_field' => $sort->field,
             'sort_direction' => $sort->direction,
             'can_write' => !$this->restricted->isRestricted(),
+            'tier_policy' => $this->tierPolicy->current(),
+            'tier_policy_choices' => $this->tierPolicy->choices(),
         ]));
     }
 
@@ -297,6 +301,7 @@ final class PriceListController
             $data['ends_at'] ?? null,
             (string) $data['locale'],
             isset($data['title']) ? (string) $data['title'] : null,
+            (bool) ($data['for_everyone'] ?? false),
         );
     }
 
@@ -317,6 +322,7 @@ final class PriceListController
             'priority' => 100,
             'active' => true,
             'exclusive' => false,
+            'for_everyone' => false,
         ]);
     }
 
@@ -330,6 +336,7 @@ final class PriceListController
             'currency_id' => (int) $priceList->getCurrencyId(),
             'priority' => (int) $priceList->getPriority(),
             'exclusive' => 1 === $priceList->getExclusive(),
+            'for_everyone' => 1 === (int) $priceList->getForEveryone(),
             'active' => 1 === $priceList->getActive(),
             'starts_at' => $priceList->getStartsAt(),
             'ends_at' => $priceList->getEndsAt(),

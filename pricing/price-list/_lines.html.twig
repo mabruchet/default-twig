@@ -115,6 +115,35 @@
             </div>
         </div>
 
+        <div class="card mt-3" data-testid="price-list-product-add">
+            <div class="card-header"><h2 class="h5 mb-0">{{ 'Add a tier for all the combinations of a product'|trans }}</h2></div>
+            <div class="card-body">
+                <form method="post" action="{{ path('admin.pricing.price_list.line_add_product', { price_list_id: price_list.id }) }}" class="row g-2 align-items-end" data-testid="price-list-product-add-form">
+                    <input type="hidden" name="_token" value="{{ assignToken() }}">
+                    <input type="hidden" name="q" value="{{ search }}">
+                    <div class="col-md-4">
+                        <label class="form-label" for="price-list-product-add-ref">{{ 'Reference of the product'|trans }}</label>
+                        <input type="text" id="price-list-product-add-ref" name="product_ref" class="form-control" required autocomplete="off">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="price-list-product-add-quantity">{{ 'Minimum quantity'|trans }}</label>
+                        <input type="number" min="1" step="1" id="price-list-product-add-quantity" name="min_quantity" value="1" class="form-control">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="price-list-product-add-price">{{ 'Price (excl. taxes)'|trans }}</label>
+                        <input type="text" inputmode="decimal" id="price-list-product-add-price" name="price" class="form-control">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="price-list-product-add-discount">{{ 'Discount (%)'|trans }}</label>
+                        <input type="text" inputmode="decimal" id="price-list-product-add-discount" name="discount_percent" class="form-control">
+                    </div>
+                    <div class="col-md-2">
+                        <button type="submit" class="btn btn-primary w-100" data-testid="price-list-product-add-submit"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ 'Add'|trans }}</button>
+                    </div>
+                </form>
+                <div class="form-text text-body">{{ 'A tier is a price or a percentage off the catalogue price, never both: fill one of the two fields. The same tier is written on every combination of the product. If a combination already has a tier from this minimum quantity, nothing is written. A combination created later does not get it.'|trans }}</div>
+            </div>
+        </div>
     {% endif %}
 
     {% if can_update and can_create %}
@@ -131,7 +160,7 @@
                         <button type="submit" class="btn btn-outline-primary w-100" data-testid="price-list-import-submit"><i class="bi bi-upload" aria-hidden="true"></i> {{ 'Preview the import'|trans }}</button>
                     </div>
                 </form>
-                <div class="form-text">{{ 'Columns: pse_ref (or pse_id), min_quantity, price or discount_percent. Nothing is written until you confirm the preview.'|trans }}</div>
+                <div class="form-text">{{ 'Columns: pse_ref (or pse_id), min_quantity, price or discount_percent. Nothing is written until you confirm the preview.'|trans }} {{ 'A product_ref column in place of pse_ref writes the line on every combination of the product.'|trans }} {{ 'An import updates a line that already exists for the same combination and quantity, whereas the by-product form refuses a tier that is already there.'|trans }}</div>
             </div>
         </div>
     {% endif %}

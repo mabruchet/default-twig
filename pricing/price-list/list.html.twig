@@ -27,6 +27,31 @@
             {{ 'A price list gives its customers negotiated prices. The lists are looked up by priority, the smallest first; the first list that has a line for a combination and a quantity sets the price.'|trans }}
         </p>
 
+        <div class="card mb-3" data-testid="price-list-tier-policy">
+            <div class="card-header"><h2 class="h5 mb-0">{{ 'Tier combination rule'|trans }}</h2></div>
+            <div class="card-body">
+                <form method="post" action="{{ path('admin.pricing.price_list.tier_policy') }}" data-testid="price-list-tier-policy-form">
+                    <input type="hidden" name="_token" value="{{ assignToken() }}">
+                    <p class="text-body small mb-2" id="price-list-tier-policy-scope">{{ 'This setting applies to the whole shop and to all the price lists. It says what a quantity tier does when the product is also on promotion or the customer has a discount.'|trans }}</p>
+                    <fieldset aria-describedby="price-list-tier-policy-scope">
+                        <legend class="h6">{{ 'When a tier meets a promotion or a discount'|trans }}</legend>
+                        {% for value, label in tier_policy_choices %}
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="tier_policy" id="price-list-tier-policy-{{ value }}" value="{{ value }}"{% if value == tier_policy %} checked{% endif %}{% if not (can_write and is_granted('UPDATE', 'admin.pricing')) %} disabled{% endif %}>
+                                <label class="form-check-label" for="price-list-tier-policy-{{ value }}">{{ label|trans }}</label>
+                            </div>
+                        {% endfor %}
+                    </fieldset>
+                    <p class="text-body small mt-2 mb-0">{{ 'Example: catalogue price 100, promotion price 70, tier of 15 % from 10 units, no customer discount. The lowest price wins: 70. The tier prevails: 85. The tier applies to the promotion price: 59.50.'|trans }}</p>
+                    {% if can_write and is_granted('UPDATE', 'admin.pricing') %}
+                        <div class="d-flex justify-content-end mt-3">
+                            <button type="submit" class="btn btn-primary" data-testid="price-list-tier-policy-submit"><i class="bi bi-check2" aria-hidden="true"></i> {{ 'Save'|trans }}</button>
+                        </div>
+                    {% endif %}
+                </form>
+            </div>
+        </div>
+
         <form method="get" action="{{ path('admin.pricing.price_list.list') }}" class="row g-2 mb-3" data-testid="price-lists-filters">
             <div class="col-md-4">
                 <label class="form-label" for="price-list-filter-q">{{ 'Code or title'|trans }}</label>
@@ -69,11 +94,12 @@
             columns: [
                 column('id', 'ID'|trans, 'start', 'id', hideBelow: 'md'),
                 column('code', 'Code'|trans, 'start', 'code'),
-                column('title', 'Title'|trans, 'start', 'title', hideBelow: 'md'),
+                column('title', 'Title'|trans, 'start', 'title', hideBelow: 'md', wrap: true),
                 column('currency', 'Currency'|trans, 'center'),
                 column('priority', 'Priority'|trans, 'end', 'priority'),
-                column('exclusive', 'Exclusive'|trans, 'center', hideBelow: 'lg'),
-                column('period', 'Period'|trans, 'start', hideBelow: 'xl'),
+                column('exclusive', 'Exclusive'|trans, 'center', visibleFrom: 'xxl'),
+                column('for_everyone', 'Audience'|trans, 'center', visibleFrom: 'xxl'),
+                column('period', 'Period'|trans, 'start', visibleFrom: 'xxl', wrap: true),
                 column_badge('active', 'Active'|trans, { active: 'success', inactive: 'secondary' }, 'center', 'active_label'),
                 column('lines', 'Lines'|trans, 'end'),
                 column_actions('_actions', 'Actions'|trans),
@@ -141,6 +167,11 @@
             <div class="form-check mb-2">
                 {{ form_widget(create_form.exclusive, { attr: { class: 'form-check-input' } }) }}
                 {{ form_label(create_form.exclusive, null, { label_attr: { class: 'form-check-label' } }) }}
+            </div>
+            <div class="form-check mb-2">
+                {{ form_widget(create_form.for_everyone, { attr: { class: 'form-check-input' } }) }}
+                {{ form_label(create_form.for_everyone, null, { label_attr: { class: 'form-check-label' } }) }}
+                <div class="form-text">{{ 'The list applies to every buyer, in addition to the groups and customers assigned to it.'|trans }}</div>
             </div>
             <div class="form-check mb-3">
                 {{ form_widget(create_form.active, { attr: { class: 'form-check-input' } }) }}
