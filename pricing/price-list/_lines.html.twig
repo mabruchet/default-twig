@@ -141,7 +141,7 @@
                         <button type="submit" class="btn btn-primary w-100" data-testid="price-list-product-add-submit"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ 'Add'|trans }}</button>
                     </div>
                 </form>
-                <div class="form-text text-body">{{ 'A tier is a price or a percentage off the catalogue price, never both: fill one of the two fields. The same tier is written on every combination of the product. If a combination already has a tier from this minimum quantity, nothing is written. A combination created later does not get it.'|trans }}</div>
+                <div class="form-text text-body">{{ 'A tier is a price or a percentage off the catalogue price, never both: fill one of the two fields. The same tier is written on every combination of the product. If a combination already has a tier from this minimum quantity, nothing is written. A combination created later does not get it: add it a line of its own above, or import the tier again with a product_ref column.'|trans }}</div>
             </div>
         </div>
     {% endif %}
