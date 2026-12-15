@@ -25,6 +25,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Thelia\Core\Security\AccessManager;
+use Thelia\Domain\Pricing\PriceList\PriceListProductLinesResult;
 
 /**
  * Adds, changes and removes one line of a price list: the screen posts a token with every write.
@@ -67,6 +68,7 @@ final class PriceListLineController
     #[Route('/add-product', name: 'add_product')]
     public function addProduct(int $price_list_id, Request $request): Response
     {
+        /** @var PriceListProductLinesResult|null $result filled by the write, read by the message after it */
         $result = null;
 
         $message = function () use (&$result): string {
