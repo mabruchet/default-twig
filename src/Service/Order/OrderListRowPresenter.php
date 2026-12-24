@@ -48,8 +48,6 @@ final readonly class OrderListRowPresenter
     private const PICKING_SLIP_PDF_ROUTE = 'admin.order.pdf.preparation';
     private const CANCEL_FROM_LIST_ROUTE = 'admin.order.list.cancel';
     private const FALLBACK_STATUS_COLOR = '#6c757d';
-    private const URGENT_THRESHOLD_HOURS = 48;
-    private const URGENT_STATUS_CODE = 'not_paid';
     private const TOOLTIP_MAX_LINES = 10;
 
     /** Configuration variable: 1 shows the order id in the list instead of its reference. */
@@ -66,6 +64,7 @@ final readonly class OrderListRowPresenter
         private SecurityContext $securityContext,
         private CountryStateProvider $countries,
         private OrderPickingSlipRenderer $pickingSlip,
+        private UnpaidFollowupThreshold $unpaidThreshold,
     ) {
     }
 
@@ -101,9 +100,11 @@ final readonly class OrderListRowPresenter
         $saleUnitTitles = $this->saleUnits->titlesById($locale);
         $preorderOrderIds = $this->orderRepository->findPreorderOrderIds($orderIds);
 
+        $unpaidAge = $this->unpaidThreshold->current();
+
         $rows = [];
         foreach ($page as $order) {
-            $rows[] = $this->present($order, $locale, $itemCounts, $totals, $moduleTitles, $saleUnitTitles, $preorderOrderIds, $itemLines, $linkCustomers);
+            $rows[] = $this->present($order, $locale, $itemCounts, $totals, $moduleTitles, $saleUnitTitles, $preorderOrderIds, $itemLines, $linkCustomers, $unpaidAge);
         }
 
         return $rows;
@@ -117,10 +118,11 @@ final readonly class OrderListRowPresenter
      * @param list<int>                                                                                                      $preorderOrderIds the orders of the page that hold a preorder line
      * @param array<int, list<array{ref: string, title: string, attributes: list<array{attribute: string, value: string}>}>> $itemLines        lines per order id, when the caller has them
      * @param bool                                                                                                           $linkCustomer     false when the administrator may not open the customer sheet
+     * @param ?UnpaidOrderAge                                                                                                $unpaidAge        age from which an unpaid order is urgent, when the caller has it
      *
      * @return array<string, mixed>
      */
-    public function present(Order $order, string $locale, array $itemCounts = [], array $totals = [], array $moduleTitles = [], array $saleUnitTitles = [], array $preorderOrderIds = [], array $itemLines = [], bool $linkCustomer = true): array
+    public function present(Order $order, string $locale, array $itemCounts = [], array $totals = [], array $moduleTitles = [], array $saleUnitTitles = [], array $preorderOrderIds = [], array $itemLines = [], bool $linkCustomer = true, ?UnpaidOrderAge $unpaidAge = null): array
     {
         $orderId = (int) $order->getId();
         $status = OrderStatusQuery::create()->findPk((int) $order->getStatusId());
@@ -141,7 +143,8 @@ final readonly class OrderListRowPresenter
             $order->getModuleRelatedByDeliveryModuleId(...),
         ) ?? $order->getDeliveryModuleTitle();
 
-        $isUrgent = $this->isUrgent($order, $status?->getCode());
+        $urgentAfterHours = ($unpaidAge ?? $this->unpaidThreshold->current())->hoursFor($order->getPaymentModuleId());
+        $isUrgent = $this->isUrgent($order, $status, $urgentAfterHours);
         $cancelStatus = OrderStatusQuery::getCancelledStatus();
         $cancelStatusId = $cancelStatus !== null ? (int) $cancelStatus->getId() : 0;
         $isCanceled = $cancelStatusId > 0 && (int) $order->getStatusId() === $cancelStatusId;
@@ -161,7 +164,7 @@ final readonly class OrderListRowPresenter
             'ref' => (string) $order->getRef(),
             'order_html' => $this->renderOrder(
                 $order,
-                $isUrgent,
+                $isUrgent ? $urgentAfterHours : null,
                 $this->urls->generate(self::DETAIL_ROUTE, ['order_id' => $orderId]),
             ),
             'status' => (string) ($status?->getTitle() ?? '-'),
@@ -203,7 +206,7 @@ final readonly class OrderListRowPresenter
      * A shop that reads its orders by number shows the order id instead, the reference
      * staying over the link.
      */
-    private function renderOrder(Order $order, bool $isUrgent, string $href): string
+    private function renderOrder(Order $order, ?int $urgentAfterHours, string $href): string
     {
         $date = '<div class="text-muted small">'.$this->renderDate($order).'</div>';
         $ref = (string) $order->getRef();
@@ -220,11 +223,11 @@ final readonly class OrderListRowPresenter
                 htmlspecialchars($ref),
             );
 
-        if (!$isUrgent) {
+        if (null === $urgentAfterHours) {
             return $link.$date;
         }
 
-        $tooltip = $this->translator->trans('Unpaid for more than 48 hours - follow up needed');
+        $tooltip = $this->translator->trans('Unpaid for more than %hours% hours - follow up needed', ['%hours%' => $urgentAfterHours]);
 
         return \sprintf(
             '<span class="bo-order-urgent" data-bs-toggle="tooltip" data-bs-placement="right" title="%s"><i class="bi bi-exclamation-triangle-fill text-danger me-1" aria-hidden="true"></i>%s</span>',
@@ -406,9 +409,10 @@ final readonly class OrderListRowPresenter
         return $module?->getTitle();
     }
 
-    private function isUrgent(Order $order, ?string $statusCode): bool
+    private function isUrgent(Order $order, ?OrderStatus $status, int $afterHours): bool
     {
-        if ($statusCode !== self::URGENT_STATUS_CODE) {
+        // An authorized payment waits for the merchant to capture it: the customer owes nothing.
+        if (OrderStatus::CODE_NOT_PAID !== $status?->getEffectiveCode() || OrderStatus::CODE_AWAITING_CAPTURE === $status->getCode()) {
             return false;
         }
         $createdAt = $order->getCreatedAt();
@@ -417,7 +421,7 @@ final readonly class OrderListRowPresenter
         }
         $hoursOld = (time() - $createdAt->getTimestamp()) / 3600;
 
-        return $hoursOld >= self::URGENT_THRESHOLD_HOURS;
+        return $hoursOld >= $afterHours;
     }
 
     /**
